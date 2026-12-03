@@ -16,6 +16,8 @@ import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -27,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var endButton: Button
     private lateinit var baseText: TextView
     private lateinit var summaryText: TextView
+    private lateinit var voiceButton: Button
+    private var testSpeaker: Speaker? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,18 +109,22 @@ class MainActivity : Activity() {
 
         // ===== 判定基準 =====
         addHeader("判定基準（実質時給）")
-        addText("実質時給 = 金額 ÷（お届けまでの時間 ＋ 待機場所までの戻り時間）", 13f)
+        addText(
+            "実質時給 = 金額 ÷（お届けまでの時間 ＋ 待機場所までの戻り時間）\n" +
+                "回送込みの1kmあたりの金額が下限未満なら、判定を一段階下げます。", 13f
+        )
         val goodN = addField("通常 🟢 ", settings.goodNormal.toString())
         val okN = addField("通常 🟡 ", settings.okNormal.toString())
         val peakS = addField("ピーク開始 ", JudgeSettings.hm(settings.peakStart), number = false)
         val peakE = addField("ピーク終了 ", JudgeSettings.hm(settings.peakEnd), number = false)
         val goodP = addField("ピーク 🟢 ", settings.goodPeak.toString())
         val okP = addField("ピーク 🟡 ", settings.okPeak.toString())
+        val minKm = addField("回送込み 最低 円/km ", settings.minPerKm.toString())
         val speed = addField("移動速度 km/h ", settings.speedKmh.toString())
         addButton("基準を保存") {
             val ps = JudgeSettings.parseHm(peakS.text.toString())
             val pe = JudgeSettings.parseHm(peakE.text.toString())
-            val nums = listOf(goodN, okN, goodP, okP, speed).map { it.text.toString().toIntOrNull() }
+            val nums = listOf(goodN, okN, goodP, okP, speed, minKm).map { it.text.toString().toIntOrNull() }
             if (ps == null || pe == null || nums.any { it == null || it <= 0 }) {
                 Toast.makeText(this, "入力を確認してください（時刻は 11:30 の形）", Toast.LENGTH_SHORT).show()
             } else {
@@ -125,9 +133,37 @@ class MainActivity : Activity() {
                 settings.goodPeak = nums[2]!!
                 settings.okPeak = nums[3]!!
                 settings.speedKmh = nums[4]!!
+                settings.minPerKm = nums[5]!!
                 settings.peakStart = ps
                 settings.peakEnd = pe
                 Toast.makeText(this, "保存しました", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // ===== 読み上げ =====
+        addHeader("読み上げ")
+        addText("オファーが来たら結論から読み上げます（同じ案件は1回だけ）。音楽やナビは一時的に小さくなります。", 13f)
+        voiceButton = addButton("") {
+            settings.voiceOn = !settings.voiceOn
+            refreshVoice()
+        }
+        val toneGroup = RadioGroup(this)
+        Tone.values().forEachIndexed { i, t ->
+            toneGroup.addView(RadioButton(this).apply {
+                id = 1000 + i
+                text = t.label + "：「" + Speech.text(t, Verdict.GOOD, 1800, 0, 4.0) + "」"
+                isChecked = t == settings.tone
+            })
+        }
+        toneGroup.setOnCheckedChangeListener { _, checkedId ->
+            Tone.values().getOrNull(checkedId - 1000)?.let { settings.tone = it }
+        }
+        layout.addView(toneGroup)
+        addButton("試しに読み上げ") {
+            val sp = testSpeaker ?: Speaker(this).also { testSpeaker = it }
+            sp.speak(Speech.text(settings.tone, Verdict.GOOD, 1800, 0, 4.0))
+            if (!sp.japaneseAvailable) {
+                Toast.makeText(this, "日本語の読み上げ音声が入っていません（端末の設定 > テキスト読み上げ）", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -184,6 +220,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshEnd()
+        refreshVoice()
         refreshBase()
         refreshSummary()
     }
@@ -191,6 +228,16 @@ class MainActivity : Activity() {
     private fun refreshEnd() {
         val end = settings.endMinute
         endButton.text = if (end == null) "終了時刻：未設定（タップで設定）" else "終了時刻：${JudgeSettings.hm(end)}（タップで変更）"
+    }
+
+    private fun refreshVoice() {
+        voiceButton.text = if (settings.voiceOn) "読み上げ：オン（タップでオフ）" else "読み上げ：オフ（タップでオン）"
+    }
+
+    override fun onDestroy() {
+        testSpeaker?.shutdown()
+        testSpeaker = null
+        super.onDestroy()
     }
 
     private fun refreshBase() {

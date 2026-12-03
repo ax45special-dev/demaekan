@@ -66,6 +66,8 @@ class CaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var overlay: TextView? = null
     private var busy = false
+    private var speaker: Speaker? = null
+    private val deduper = SpeechDeduper()
     private val settings by lazy { JudgeSettings(this) }
 
     // 現在地
@@ -111,6 +113,7 @@ class CaptureService : Service() {
         if (data == null || projection != null) return START_NOT_STICKY
 
         settings.markWorkStart()
+        speaker = Speaker(this)
         showOverlay()
         startLocation()
 
@@ -367,12 +370,17 @@ class CaptureService : Service() {
         val end = settings.endMinute
         val overEnd = end != null && minutes != null &&
             minutesUntil(end).let { toEnd -> toEnd < 0 || minutes > toEnd } // マイナス = 終了時刻を過ぎている
-        val (label, color) = when {
-            overEnd -> "⚠${JudgeSettings.hm(end!!)}超え" to Color.argb(230, 200, 80, 0)
-            rate == null -> "⚪時間不明" to Color.argb(220, 90, 90, 90)
-            rate >= good -> "🟢受ける" to Color.argb(230, 20, 140, 60)
-            rate >= ok -> "🟡微妙" to Color.argb(230, 190, 140, 0)
-            else -> "🔴見送り" to Color.argb(230, 190, 30, 30)
+        // 回送込みの1kmあたりの金額が下限未満なら一段階下げる（回送が不明なら配達距離だけで計算）
+        val totalKm = (deadKm ?: 0.0) + km
+        val perKmTotal = if (totalKm > 0) (yen / totalKm).toInt() else null
+        val verdict = Judge.verdict(rate, good, ok, perKmTotal, settings.minPerKm, overEnd)
+        val kmLow = (verdict == Verdict.OK || verdict == Verdict.SKIP) && Judge.isKmLow(perKmTotal, settings.minPerKm)
+        val (label, color) = when (verdict) {
+            Verdict.OVER_END -> "⚠${JudgeSettings.hm(end!!)}超え" to Color.argb(230, 200, 80, 0)
+            Verdict.UNKNOWN -> "⚪時間不明" to Color.argb(220, 90, 90, 90)
+            Verdict.GOOD -> "🟢受ける" to Color.argb(230, 20, 140, 60)
+            Verdict.OK -> "🟡微妙" to Color.argb(230, 190, 140, 0)
+            Verdict.SKIP -> "🔴見送り" to Color.argb(230, 190, 30, 30)
         }
 
         rec.minutes = minutes
@@ -391,6 +399,7 @@ class CaptureService : Service() {
             if (realPerHour != null) append(" 実質${realPerHour}")
             if (perHour != null) append(" 時給${perHour}")
             if (estimated) append(" 推定")
+            if (kmLow) append(" ↓円/km")
             if (settings.isPeak(now)) append(" ピーク")
             if (town.isNotEmpty()) append(" ").append(town)
         }
@@ -405,6 +414,16 @@ class CaptureService : Service() {
         }
         tv.setBackgroundColor(color)
         renderOffer()
+
+        // 読み上げ：住所検索の結果がそろうか、オファーが出て2.5秒たったら、1つの案件につき1回だけ
+        val settled = (storeAddr == null || !geoPending.contains(storeAddr)) &&
+            (baseLoc == null || destAddr == null || !geoPending.contains(destAddr))
+        if (settings.voiceOn && rec.frames >= 2 &&
+            (settled || System.currentTimeMillis() - rec.time >= 2500L) &&
+            deduper.shouldSpeak("${rec.time}/$yen/$km")
+        ) {
+            speaker?.speak(Speech.text(settings.tone, verdict, rate, yen, km))
+        }
     }
 
     private fun renderOffer() {
@@ -581,6 +600,8 @@ class CaptureService : Service() {
         overlay?.let { getSystemService(WindowManager::class.java).removeView(it) }
         overlay = null
         recognizer.close()
+        speaker?.shutdown()
+        speaker = null
         super.onDestroy()
     }
 }

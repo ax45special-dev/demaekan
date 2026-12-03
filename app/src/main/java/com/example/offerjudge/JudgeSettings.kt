@@ -32,10 +32,23 @@ class JudgeSettings(context: Context) {
         get() = p.getInt("peak_end", 12 * 60 + 30)
         set(v) { p.edit().putInt("peak_end", v).apply() }
 
-    // 戻りの時間を出すための移動速度
+    // 回送込みの1kmあたりの金額がこれ未満なら一段階下げる
+    var minPerKm: Int
+        get() = p.getInt("min_per_km", 100)
+        set(v) { p.edit().putInt("min_per_km", v).apply() }
+
+    // 戻り・推定の時間を出すための移動速度（車の市街地の目安）
     var speedKmh: Int
-        get() = p.getInt("speed_kmh", 15)
+        get() = p.getInt("speed_kmh", 25)
         set(v) { p.edit().putInt("speed_kmh", v).apply() }
+
+    // 読み上げ
+    var voiceOn: Boolean
+        get() = p.getBoolean("voice_on", true)
+        set(v) { p.edit().putBoolean("voice_on", v).apply() }
+    var tone: Tone
+        get() = Tone.values().firstOrNull { it.name == p.getString("tone", null) } ?: Tone.PARTNER
+        set(v) { p.edit().putString("tone", v.name).apply() }
 
     /** 今日の終了時刻（0時からの分）。前の日に設定したものは無効 */
     var endMinute: Int?
