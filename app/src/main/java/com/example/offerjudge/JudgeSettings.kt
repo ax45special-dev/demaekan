@@ -49,6 +49,10 @@ class JudgeSettings(context: Context) {
     var tone: Tone
         get() = Tone.values().firstOrNull { it.name == p.getString("tone", null) } ?: Tone.PARTNER
         set(v) { p.edit().putString("tone", v.name).apply() }
+    // true = 録音の声（花音）、false = 端末の読み上げ
+    var useRecordedVoice: Boolean
+        get() = p.getBoolean("recorded_voice", true)
+        set(v) { p.edit().putBoolean("recorded_voice", v).apply() }
 
     /** 今日の終了時刻（0時からの分）。前の日に設定したものは無効 */
     var endMinute: Int?

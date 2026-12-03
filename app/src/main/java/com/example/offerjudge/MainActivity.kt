@@ -159,13 +159,29 @@ class MainActivity : Activity() {
             Tone.values().getOrNull(checkedId - 1000)?.let { settings.tone = it }
         }
         layout.addView(toneGroup)
-        addButton("試しに読み上げ") {
+        val voiceGroup = RadioGroup(this)
+        listOf("声：花音（録音・自然な声）" to true, "声：端末の読み上げ" to false).forEachIndexed { i, (label, rec) ->
+            voiceGroup.addView(RadioButton(this).apply {
+                id = 2000 + i
+                text = label
+                isChecked = rec == settings.useRecordedVoice
+            })
+        }
+        voiceGroup.setOnCheckedChangeListener { _, checkedId -> settings.useRecordedVoice = checkedId == 2000 }
+        layout.addView(voiceGroup)
+        addButton("試しに読み上げ（毎回ちがう金額・距離）") {
             val sp = testSpeaker ?: Speaker(this).also { testSpeaker = it }
-            sp.speak(Speech.text(settings.tone, Verdict.GOOD, 1800, 0, 4.0))
-            if (!sp.japaneseAvailable) {
+            val v = listOf(Verdict.GOOD, Verdict.OK, Verdict.SKIP).random()
+            val rate = (8..25).random() * 100
+            val km = (5..80).random() / 10.0
+            val text = Speech.text(settings.tone, v, rate, 0, km)
+            sp.speak(text, if (settings.useRecordedVoice) Clips.list(settings.tone, v, rate, 0, km) else null)
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+            if (!settings.useRecordedVoice && !sp.japaneseAvailable) {
                 Toast.makeText(this, "日本語の読み上げ音声が入っていません（端末の設定 > テキスト読み上げ）", Toast.LENGTH_LONG).show()
             }
         }
+        addText("花音の声：AivisSpeech／AivisHub「花音」（魔法プログラム）。金額は100円単位で読みます。", 12f)
 
         // ===== 待機場所 =====
         addHeader("待機場所")

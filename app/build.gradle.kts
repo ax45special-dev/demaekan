@@ -6,6 +6,8 @@ plugins {
 android {
     namespace = "com.example.offerjudge"
     compileSdk = 34
+    // 声の部品（ogg）は圧縮せずに入れる（MediaPlayer が assets から直接読むため）
+    androidResources { noCompress += "ogg" }
     defaultConfig {
         applicationId = "com.example.offerjudge"
         minSdk = 26

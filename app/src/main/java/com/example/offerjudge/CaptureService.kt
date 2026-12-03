@@ -422,7 +422,10 @@ class CaptureService : Service() {
             (settled || System.currentTimeMillis() - rec.time >= 2500L) &&
             deduper.shouldSpeak("${rec.time}/$yen/$km")
         ) {
-            speaker?.speak(Speech.text(settings.tone, verdict, rate, yen, km))
+            speaker?.speak(
+                Speech.text(settings.tone, verdict, rate, yen, km),
+                if (settings.useRecordedVoice) Clips.list(settings.tone, verdict, rate, yen, km) else null
+            )
         }
     }
 
